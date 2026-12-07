@@ -1,5 +1,6 @@
 import SwiftUI
 import SongCore
+import MaterialLibrary
 import SongServices
 import SongPrint
 import AppKit
@@ -74,6 +75,8 @@ final class WorkspaceSession: ObservableObject {
 
 struct WorkspaceView: View {
     @Binding var file: SongFile
+    var projectURL: URL? = nil
+    @State private var lastExport: URL?
     @StateObject private var session = WorkspaceSession()
     @EnvironmentObject private var modelSettings: ModelSettings
     @State private var showingModels = false
@@ -170,6 +173,16 @@ struct WorkspaceView: View {
                 Menu {
                     Button("Word (.docx)") { exportSheet(.word) }
                     Button("PDF (.pdf)") { exportSheet(.pdf) }
+                    if let url = projectURL {
+                        Divider()
+                        Button("このファイルをライブラリにも登録") { LibraryController.shared.change(.add([url])) }
+                    }
+                    if let url = lastExport {
+                        Button("書き出した「\(url.lastPathComponent)」をライブラリにも登録") {
+                            LibraryController.shared.change(.add([url]))
+                            lastExport = nil
+                        }
+                    }
                 } label: { Label("歌詞シートを書き出す", systemImage: "square.and.arrow.up") }
                 Menu {
                     Button("歌詞を追加…", systemImage: "text.badge.plus") { addingLyrics = true }
@@ -764,7 +777,13 @@ struct WorkspaceView: View {
                     let sheet = PrintSheet(song: snapshot, order: readingOrder,
                                            appearance: printAppearance)
                     let data = try format == .pdf ? PDFSheet.render(sheet) : WordSheet.render(sheet)
+                    let previous = await Task.detached { try? LibraryScanner.identity(url) }.value
                     try data.write(to: url, options: .atomic)
+                    do {
+                        lastExport = try await LibraryController.shared.didExport(url, previous: previous) ? nil : url
+                    } catch {
+                        session.error = "書き出しは完了しました。教材ライブラリの更新に失敗しました。\n" + error.localizedDescription
+                    }
                 } catch {
                     session.error = "印刷用ファイルを書き出せませんでした: \(error.localizedDescription)"
                 }

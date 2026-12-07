@@ -18,6 +18,8 @@ let package = Package(
     ],
     targets: [
         .target(name: "SongCore", resources: [.copy("Resources/CMUDict")]),
+        .target(name: "MaterialLibrary", dependencies: ["SongCore"]),
+        .testTarget(name: "MaterialLibraryTests", dependencies: ["MaterialLibrary", "SongCore"]),
         .target(name: "SongServices", dependencies: ["SongCore"]),
         .target(name: "SongPrint", dependencies: ["SongCore"]),
         .target(name: "SongNotation", dependencies: ["SongCore"]),
@@ -26,7 +28,7 @@ let package = Package(
         .executableTarget(name: "SongGenerateTool", dependencies: ["SongCore", "SongServices"]),
         .executableTarget(name: "SongPrintTool", dependencies: ["SongCore", "SongPrint"]),
         .executableTarget(name: "SingingWorksheet", dependencies: ["SongCore", "SongServices", "SongPrint"]),
-        .executableTarget(name: "SingingWorkspace", dependencies: ["SongCore", "SongServices", "SongPrint", "SongNotation"]),
+        .executableTarget(name: "SingingWorkspace", dependencies: ["MaterialLibrary", "SongCore", "SongServices", "SongPrint", "SongNotation"]),
         .testTarget(name: "SongCoreTests", dependencies: ["SongCore"]),
         .testTarget(name: "SongPrintTests", dependencies: ["SongCore", "SongPrint"]),
         .testTarget(name: "SongServicesTests", dependencies: ["SongServices"]),

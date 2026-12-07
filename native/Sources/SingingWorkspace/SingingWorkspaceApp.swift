@@ -22,12 +22,19 @@ struct SongFile: FileDocument {
 
 @main
 struct SingingWorkspaceApp: App {
+    @NSApplicationDelegateAdaptor(LibraryLaunch.self) private var launch
     @StateObject private var modelSettings = ModelSettings()
     @StateObject private var displayPreferences = DisplayPreferences()
 
     var body: some Scene {
+        Window("教材ライブラリ", id: "materials") {
+            LibrarySceneContent(launch: launch)
+        }
+        .defaultSize(width: 1120, height: 720)
+
         DocumentGroup(newDocument: SongFile()) { configuration in
-            WorkspaceView(file: configuration.$document)
+            WorkspaceView(file: configuration.$document, projectURL: configuration.fileURL)
+                .background(DocumentWindowProbe(launch: launch, url: configuration.fileURL))
                 .environmentObject(displayPreferences)
                 .environmentObject(modelSettings)
         }
