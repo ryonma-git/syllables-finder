@@ -32,6 +32,8 @@ struct LibraryPreferences: Codable {
     var sidebar = 205.0
     var list = 382.0
     var later = false
+    // Missing in preferences saved before title grouping was added.
+    var groupByTitle: Bool?
 }
 
 @MainActor
@@ -43,17 +45,18 @@ final class LibraryController: ObservableObject {
     private var scan: Task<Void, Never>?
     private var pendingRefresh = false
     private var lastScan = Date.distantPast
-    private var searchTask: Task<[LibraryRow], Error>?
+    private var searchTask: Task<[LibraryDisplayGroup], Error>?
     private var searchNumber = 0
     private var loading = false
     @Published private(set) var snapshot: LibrarySnapshot?
-    @Published private(set) var rows: [LibraryRow] = []
+    @Published private(set) var groups: [LibraryDisplayGroup] = []
     @Published private(set) var scanning = false
     @Published var error: String?
     @Published var preferences: LibraryPreferences {
         didSet {
             defaults.set(try? JSONEncoder().encode(preferences), forKey: key)
-            if oldValue.query != preferences.query || oldValue.scope != preferences.scope || oldValue.sort != preferences.sort {
+            if oldValue.query != preferences.query || oldValue.scope != preferences.scope ||
+                oldValue.sort != preferences.sort || oldValue.groupByTitle != preferences.groupByTitle {
                 search()
             }
         }
@@ -79,7 +82,20 @@ final class LibraryController: ObservableObject {
     }
 
     var ledger: LibraryLedger { snapshot?.ledger ?? .init() }
-    var selected: LibraryRow? { rows.first { $0.id == preferences.selection } }
+    var selectedGroup: LibraryDisplayGroup? {
+        guard let id = preferences.selection else { return nil }
+        return groups.first { group in group.rows.contains { $0.id == id } }
+    }
+    var selected: LibraryRow? { selectedGroup?.rows.first { $0.id == preferences.selection } }
+
+    // The list selects a title. The detail pane and all edits select a real edition.
+    var listSelection: UUID? {
+        get { selectedGroup?.id }
+        set {
+            guard let newValue, newValue != selectedGroup?.id else { return }
+            preferences.selection = newValue
+        }
+    }
     var scopeName: String {
         switch preferences.scope {
         case .all: "すべての教材"
@@ -119,13 +135,13 @@ final class LibraryController: ObservableObject {
         searchNumber += 1
         let number = searchNumber, p = preferences
         let task = Task.detached(priority: .userInitiated) {
-            try index.search(p.query, scope: p.scope, sort: p.sort)
+            try index.displayGroups(p.query, scope: p.scope, sort: p.sort, grouped: p.groupByTitle ?? true)
         }
         searchTask = task
         Task {
             guard let matches = try? await task.value, number == self.searchNumber else { return }
-            rows = matches
-            if !rows.contains(where: { $0.id == preferences.selection }) { preferences.selection = rows.first?.id }
+            groups = matches
+            if selectedGroup == nil { preferences.selection = groups.first?.id }
         }
     }
 

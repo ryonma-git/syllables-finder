@@ -30,8 +30,16 @@ struct LibraryDetail: View {
                 }
                 Text("\(row.version.isEmpty ? "未整理" : row.version) ・ \(row.language)").foregroundStyle(.secondary)
                 Button(primaryTitle, action: primary).buttonStyle(.borderedProminent).controlSize(.large)
+                if let group = model.selectedGroup, group.rows.count > 1 {
+                    Text("お気に入りと分類は、選択中の形式に適用されます。")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
                 if !files.contains(where: { $0.kind == .project }) {
-                    Text("編集用文書：未登録").foregroundStyle(.secondary)
+                    let hasNamesake = model.selectedGroup?.rows.contains { item in
+                        item.assetIDs.contains { model.ledger.assets[$0]?.kind == .project }
+                    } == true
+                    Text(hasNamesake ? "同名の編集用文書との内容一致は未確認" : "編集用文書：未登録")
+                        .foregroundStyle(.secondary)
                 } else if files.contains(where: { $0.kind != .project }) {
                     Text("編集用文書との内容一致は未確認").foregroundStyle(.secondary)
                 }

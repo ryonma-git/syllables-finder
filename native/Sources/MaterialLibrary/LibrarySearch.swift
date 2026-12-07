@@ -13,7 +13,25 @@ package struct LibraryRow: Identifiable, Sendable {
     package let id: UUID
     package let title, version, language, formats, status: String
     package let assetIDs: [UUID]
+    fileprivate let unorganizedKind: LibraryKind?
     package fileprivate(set) var match = ""
+}
+
+/// Presentation only. Every member keeps its own edition, files and actions.
+package struct LibraryDisplayGroup: Identifiable, Sendable {
+    package let title: String
+    package let rows: [LibraryRow]
+    package var id: UUID { rows[0].id }
+
+    fileprivate init(_ row: LibraryRow) {
+        title = row.title
+        rows = [row]
+    }
+
+    fileprivate init(title: String, rows: [LibraryRow]) {
+        self.title = title
+        self.rows = rows
+    }
 }
 
 private enum Field: String, Sendable {
@@ -83,11 +101,13 @@ private struct SearchRecord: Sendable {
             return strings.filter { !$0.isEmpty && seen.insert($0).inserted }.joined(separator: "・")
         }
         let language = labels(displayLanguages)
+        let canGroup = assets.count == 1 && name.isEmpty && edition.version.isEmpty
+            && !assets[0].manual && !edition.needsChoice && edition.preferred == nil
         row = LibraryRow(
             id: edition.id, title: name.isEmpty ? (assets.first?.name ?? "") : name,
             version: edition.version, language: language.isEmpty ? "不明" : language,
             formats: labels(assets.map { $0.kind.rawValue }), status: labels(assets.map { $0.status.rawValue }),
-            assetIDs: assets.map(\.id)
+            assetIDs: assets.map(\.id), unorganizedKind: canGroup ? assets[0].kind : nil
         )
     }
 
@@ -189,5 +209,60 @@ package struct LibraryIndex: Sendable {
         }
         try Task.checkCancellation()
         return results.map(\.row)
+    }
+
+    /// Filter first so a format switch never exposes a result outside the active scope.
+    package func displayGroups(_ query: String, scope: LibraryScope = .all, sort: LibrarySort = .relevance,
+                               grouped: Bool = true) throws -> [LibraryDisplayGroup] {
+        let matches = try search(query, scope: scope, sort: sort)
+        guard grouped else { return matches.map(LibraryDisplayGroup.init) }
+
+        var names: [UUID: String] = [:]
+        var projects: Set<String> = []
+        for row in matches where row.unorganizedKind != nil {
+            try Task.checkCancellation()
+            let stem = (row.title as NSString).deletingPathExtension
+            names[row.id] = stem
+            if row.unorganizedKind == .project { projects.insert(stem) }
+        }
+
+        var byName: [String: [LibraryRow]] = [:]
+        for row in matches {
+            guard var name = names[row.id] else { continue }
+            // Existing exports sometimes add a worksheet label. Keep every version
+            // qualifier, and give an exact project filename precedence.
+            if !projects.contains(name), let base = Self.projectName(forExport: name), projects.contains(base) {
+                name = base
+                names[row.id] = base
+            }
+            byName[name, default: []].append(row)
+        }
+
+        var results: [LibraryDisplayGroup] = []
+        var emitted: Set<String> = []
+        for row in matches {
+            try Task.checkCancellation()
+            guard let name = names[row.id], let siblings = byName[name],
+                  (2...3).contains(siblings.count),
+                  Set(siblings.compactMap(\.unorganizedKind)).count == siblings.count else {
+                results.append(LibraryDisplayGroup(row))
+                continue
+            }
+            guard emitted.insert(name).inserted else { continue }
+            let ordered = [LibraryKind.pdf, .word, .project].compactMap { kind in
+                siblings.first { $0.unorganizedKind == kind }
+            }
+            results.append(LibraryDisplayGroup(title: name, rows: ordered))
+        }
+        return results
+    }
+
+    private static func projectName(forExport stem: String) -> String? {
+        var parts = stem.split(separator: "_", omittingEmptySubsequences: false)
+        guard let index = parts.lastIndex(where: { $0 == "原文併記" || $0 == "歌唱練習" }), index > 0 else {
+            return nil
+        }
+        parts.remove(at: index)
+        return parts.joined(separator: "_")
     }
 }

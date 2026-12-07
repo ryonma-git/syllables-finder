@@ -156,8 +156,15 @@ struct MaterialLibraryView: View {
                             .labelStyle(.iconOnly).buttonStyle(.plain)
                     }
                 }.padding(7).background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
+                Picker("一覧の表示", selection: Binding(
+                    get: { model.preferences.groupByTitle ?? true },
+                    set: { model.preferences.groupByTitle = $0 }
+                )) {
+                    Text("同名をまとめる").tag(true)
+                    Text("個別に表示").tag(false)
+                }.pickerStyle(.segmented).labelsHidden()
                 HStack {
-                    Text("\(model.scopeName) ・ \(model.rows.count)件").lineLimit(1)
+                    Text("\(model.scopeName) ・ \(model.groups.count)件").lineLimit(1)
                     Spacer()
                     Picker("並び順", selection: $model.preferences.sort) {
                         ForEach(LibrarySort.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -168,7 +175,7 @@ struct MaterialLibraryView: View {
                 }
             }.padding(12)
             Divider()
-            if model.rows.isEmpty {
+            if model.groups.isEmpty {
                 VStack(spacing: 12) {
                     Text(model.scanning ? "検索対象を確認中" : "該当する教材はありません").font(.headline)
                     Text("範囲：\(model.scopeName)\n検索語：\(model.preferences.query.isEmpty ? "指定なし" : model.preferences.query)")
@@ -178,22 +185,8 @@ struct MaterialLibraryView: View {
                     Button("登録した場所を確認") { sheet = .locations }
                 }.padding().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                List(model.rows, selection: $model.preferences.selection) { row in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(row.title).font(.headline).lineLimit(2)
-                            if model.ledger.editions[row.id]?.favorite == true {
-                                Image(systemName: "star.fill").foregroundStyle(.yellow).accessibilityLabel("お気に入り")
-                            }
-                        }
-                        Text("\(row.version.isEmpty ? "未整理" : row.version) ・ \(row.formats) ・ \(row.language)")
-                            .font(.callout)
-                        if let id = row.assetIDs.first, let file = model.ledger.assets[id] {
-                            Text(file.url.deletingLastPathComponent().lastPathComponent + " ・ " + row.status)
-                                .foregroundStyle(.secondary).font(.caption).lineLimit(2)
-                        }
-                        if !row.match.isEmpty { Text("一致：\(row.match)").font(.caption).lineLimit(2) }
-                    }.padding(.vertical, 6).tag(row.id)
+                List(model.groups, selection: $model.listSelection) { group in
+                    resultLabel(group).tag(group.id)
                 }.listStyle(.inset).focused($focus, equals: .list)
                     .onKeyPress(.return) { guard focus == .list else { return .ignored }; primary(); return .handled }
                     .onKeyPress(.space) {
@@ -202,6 +195,33 @@ struct MaterialLibraryView: View {
                     }
             }
         }
+    }
+
+    private func resultLabel(_ group: LibraryDisplayGroup) -> some View {
+        let first = group.rows[0]
+        let formats = group.rows.map(\.formats).joined(separator: " ・ ")
+        let language = group.rows.first { $0.language != "不明" }?.language ?? first.language
+        let summary = [first.version.isEmpty ? nil : first.version, formats, language]
+            .compactMap { $0 }.joined(separator: " ・ ")
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(group.title).font(.headline).lineLimit(2)
+                if group.rows.contains(where: { model.ledger.editions[$0.id]?.favorite == true }) {
+                    Image(systemName: "star.fill").foregroundStyle(.yellow).accessibilityLabel("お気に入り")
+                }
+            }
+            Text(summary).font(.callout).lineLimit(2)
+            if group.rows.count == 1, let id = first.assetIDs.first, let file = model.ledger.assets[id] {
+                Text(file.url.deletingLastPathComponent().lastPathComponent + " ・ " + first.status)
+                    .foregroundStyle(.secondary).font(.caption).lineLimit(2)
+            } else {
+                let issues = group.rows.filter { $0.status != LibraryStatus.available.rawValue }
+                Text(issues.isEmpty ? LibraryStatus.available.rawValue :
+                        issues.map { $0.formats + "：" + $0.status }.joined(separator: "、"))
+                    .foregroundStyle(.secondary).font(.caption)
+            }
+            if !first.match.isEmpty { Text("一致：\(first.match)").font(.caption).lineLimit(2) }
+        }.padding(.vertical, 6)
     }
 
     private func previewFile(_ file: FileAsset) {
@@ -219,10 +239,20 @@ struct MaterialLibraryView: View {
     }
 
     @ViewBuilder private var detail: some View {
-        if let row = model.selected, let edition = model.ledger.editions[row.id] {
-            LibraryDetail(model: model, row: row, edition: edition, files: files, candidates: candidates,
-                          fileID: $fileID, sheet: $sheet, primary: primary, preview: previewFile)
-                .id(row.id)
+        if let group = model.selectedGroup, let row = model.selected, let edition = model.ledger.editions[row.id] {
+            VStack(spacing: 0) {
+                if group.rows.count > 1 {
+                    Picker("同名の資料", selection: $model.preferences.selection) {
+                        ForEach(group.rows) { item in
+                            Text(item.formats).tag(Optional(item.id))
+                        }
+                    }.pickerStyle(.segmented).padding(14)
+                    Divider()
+                }
+                LibraryDetail(model: model, row: row, edition: edition, files: files, candidates: candidates,
+                              fileID: $fileID, sheet: $sheet, primary: primary, preview: previewFile)
+                    .id(row.id)
+            }
         } else {
             ContentUnavailableView("教材を選択", systemImage: "doc.text.magnifyingglass",
                                    description: Text("関連ファイルと開く操作がここに表示されます。"))
