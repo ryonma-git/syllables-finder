@@ -78,6 +78,7 @@ struct WorkspaceView: View {
     @EnvironmentObject private var modelSettings: ModelSettings
     @State private var showingModels = false
     @State private var showingPronunciationCheck = false
+    @State private var showingKanaCards = false
     @EnvironmentObject private var displayPreferences: DisplayPreferences
     @Environment(\.undoManager) private var undoManager
     @Environment(\.newDocument) private var newDocument
@@ -170,6 +171,9 @@ struct WorkspaceView: View {
                 Menu {
                     Button("Word (.docx)") { exportSheet(.word) }
                     Button("PDF (.pdf)") { exportSheet(.pdf) }
+                    Divider()
+                    Button("低学年向けカタカナカード…") { showingKanaCards = true }
+                        .disabled(song.phrases.isEmpty)
                 } label: { Label("歌詞シートを書き出す", systemImage: "square.and.arrow.up") }
                 Menu {
                     Button("歌詞を追加…", systemImage: "text.badge.plus") { addingLyrics = true }
@@ -290,6 +294,7 @@ struct WorkspaceView: View {
             }
         }
         .sheet(isPresented: $showingModels) { ModelConnectionSheet(settings: modelSettings) }
+        .sheet(isPresented: $showingKanaCards) { KanaCardExportSheet(song: song).id(song.id) }
         .sheet(isPresented: $addingLyrics) { lyricsSheet }
         .sheet(isPresented: $showingSamples) { samplePicker }
         .sheet(isPresented: $session.showingParts) { PartsSheet(song: song, session: session, mutate: mutate) }

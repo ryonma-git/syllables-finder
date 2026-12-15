@@ -17,6 +17,7 @@ struct WorksheetView: View {
     @State private var editingWord: Word?
     @State private var preview: Preview?
     @State private var showAI = false
+    @State private var showingKanaCards = false
     @State private var message = ""
     @State private var selectionError: String?
     @State private var issues: [PronunciationIssue] = []
@@ -45,6 +46,7 @@ struct WorksheetView: View {
         }
         .sheet(isPresented: $showAI) { OpenAISetup(lineCount: song.phrases.count, start: analyze) }
         .sheet(item: $preview) { value in PrintPreview(data: value.data) }
+        .sheet(isPresented: $showingKanaCards) { KanaCardExportSheet(song: song).id(song.id) }
         .alert("教材を確認してください", isPresented: Binding(get: { selectionError != nil }, set: { if !$0 { selectionError = nil } })) {
             Button("閉じる", role: .cancel) { selectionError = nil }
         } message: { Text(selectionError ?? "") }
@@ -104,6 +106,8 @@ struct WorksheetView: View {
                     Button("A4 PDF…") { export(.pdf) }
                     Button("Word文書…") { export(.docx) }
                     Button("教材データ（Web版と共有）…") { export(.json) }
+                    Divider()
+                    Button("低学年向けカタカナカード…") { showingKanaCards = true }
                 }.menuStyle(.borderedButton)
             }.padding(.horizontal, 18).padding(.vertical, 13)
             Divider()

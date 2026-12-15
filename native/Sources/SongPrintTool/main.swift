@@ -5,10 +5,19 @@ import SongPrint
 @main
 @MainActor
 struct SongPrintTool {
-    static func main() throws {
+    static func main() {
+        do {
+            try export()
+        } catch {
+            FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+            exit(EXIT_FAILURE)
+        }
+    }
+
+    private static func export() throws {
         let arguments = CommandLine.arguments
         let options = Array(arguments.dropFirst(3))
-        let valuedOptions = ["--order=", "--design=", "--accent=", "--vowel=", "--english-reading="]
+        let valuedOptions = ["--order=", "--design=", "--accent=", "--vowel=", "--english-reading=", "--kana-cards=", "--kana-title=", "--kana-through-section="]
         guard arguments.count >= 3,
               options.allSatisfy({ $0 == "--stage-german" || $0 == "--meaning-below" ||
                   valuedOptions.contains(where: $0.hasPrefix) }),
@@ -37,6 +46,30 @@ struct SongPrintTool {
                   song.hasEnglishLyrics else { throw PrintError.creationFailed }
             song.metadata.englishReadingMode = mode
         }
+        let cardOption = options.first { $0.hasPrefix("--kana-cards=") }
+        let cardTitle = options.first { $0.hasPrefix("--kana-title=") }.map { String($0.dropFirst("--kana-title=".count)) }
+        let sectionOption = options.first { $0.hasPrefix("--kana-through-section=") }
+        if let cardOption {
+            guard let format = KanaCardFormat(rawValue: String(cardOption.dropFirst("--kana-cards=".count))),
+                  output.pathExtension.lowercased() == "pdf",
+                  options.allSatisfy({ $0 == "--stage-german" || $0.hasPrefix("--english-reading=") ||
+                      $0.hasPrefix("--kana-cards=") || $0.hasPrefix("--kana-title=") || $0.hasPrefix("--kana-through-section=") }) else {
+                throw KanaCardUsageError()
+            }
+            var throughSection: Int?
+            if let sectionOption {
+                guard let section = Int(sectionOption.dropFirst("--kana-through-section=".count)) else {
+                    throw KanaCardUsageError()
+                }
+                throughSection = section
+            }
+            let cards = try KanaCardSheet(song: song, title: format == .handout ? cardTitle : "",
+                                         throughSection: throughSection)
+            try KanaCardPDF.render(cards, format: format).write(to: output, options: .atomic)
+            print(output.path)
+            return
+        }
+        guard cardTitle == nil, sectionOption == nil else { throw KanaCardUsageError() }
         let order: ReadingOrder
         if let option = options.first(where: { $0.hasPrefix("--order=") }) {
             let names = option.dropFirst("--order=".count).split(separator: ",")
@@ -73,5 +106,11 @@ struct SongPrintTool {
         }
         try data.write(to: output, options: .atomic)
         print(output.path)
+    }
+}
+
+private struct KanaCardUsageError: LocalizedError {
+    var errorDescription: String? {
+        "カタカナカードはPDFの出力先と --kana-cards=handout または --kana-cards=display を指定してください。配布用の題名は --kana-title=カタカナ、最後の節は --kana-through-section=2 のように指定できます。"
     }
 }
