@@ -6,8 +6,13 @@ public enum KanaCardFormat: String, CaseIterable, Sendable {
     case handout, display
 }
 
+public enum KanaCardContent: String, CaseIterable, Sendable {
+    case kanaOnly, bilingual
+}
+
 public enum KanaCardPDF {
-    public static func render(_ cards: KanaCardSheet, format: KanaCardFormat) throws -> Data {
+    public static func render(_ cards: KanaCardSheet, format: KanaCardFormat,
+                              content: KanaCardContent = .kanaOnly) throws -> Data {
         let output = NSMutableData()
         let a4 = CGSize(width: 595.28, height: 841.89)
         let size = format == .handout ? a4 : CGSize(width: a4.height, height: a4.width)
@@ -17,9 +22,11 @@ public enum KanaCardPDF {
             throw CocoaError(.fileWriteUnknown)
         }
         let page = CardPainter(context: context, size: size)
-        switch format {
-        case .handout: page.handout(cards)
-        case .display: page.display(cards)
+        switch (content, format) {
+        case (.kanaOnly, .handout): page.handout(cards)
+        case (.kanaOnly, .display): page.display(cards)
+        case (.bilingual, .handout): page.bilingualHandout(cards)
+        case (.bilingual, .display): page.bilingualDisplay(cards)
         }
         context.closePDF()
         return output as Data
@@ -38,16 +45,31 @@ private enum Ink {
 private struct CardType {
     let size: CGFloat
     let font: CTFont
+    private let english: Bool
 
     init(_ size: CGFloat) {
         self.size = size
+        english = false
         let rounded = CTFontCreateWithName("HiraMaruProN-W4" as CFString, size, nil)
         font = CTFontCopyPostScriptName(rounded) as String == "HiraMaruProN-W4"
             ? rounded : CTFontCreateWithName("HiraginoSans-W6" as CFString, size, nil)
     }
 
+    init(english size: CGFloat) {
+        self.size = size
+        english = true
+        font = CTFontCreateWithName("AvenirNext-DemiBold" as CFString, size, nil)
+    }
+
     func attributed(_ text: String, color: CGColor = Ink.navy) -> NSAttributedString {
-        NSAttributedString(string: text, attributes: [
+        if english {
+            return NSAttributedString(string: text, attributes: [
+                NSAttributedString.Key(kCTFontAttributeName as String): font,
+                NSAttributedString.Key(kCTForegroundColorAttributeName as String): color,
+                NSAttributedString.Key(kCTLigatureAttributeName as String): 0
+            ])
+        }
+        return NSAttributedString(string: text, attributes: [
             NSAttributedString.Key(kCTFontAttributeName as String): font,
             NSAttributedString.Key(kCTForegroundColorAttributeName as String): color,
             NSAttributedString.Key(kCTStrokeWidthAttributeName as String): -1.65
@@ -354,5 +376,237 @@ private final class CardPainter {
             oval(-26,19,3,3,Ink.coral)
         }
         c.restoreGState()
+    }
+}
+
+private struct SongCardPair {
+    let original: String
+    let reading: String
+    /// Continuations of one phrase do not receive a new phrase divider.
+    let startsPhrase: Bool
+}
+
+/// A line break is shared by both languages. Source spacing and punctuation inside
+/// each displayed English line come directly from the document.
+private struct PairedCardType {
+    let original: CardType
+    let reading: CardType
+    let width: CGFloat
+
+    init(english: CGFloat, kana: CGFloat, width: CGFloat) {
+        original = CardType(english: english)
+        reading = CardType(kana)
+        self.width = width
+    }
+
+    func lines(_ words: [KanaCardWord]) -> [SongCardPair] {
+        var result: [SongCardPair] = []
+        var english = "", kana = ""
+        func finish() {
+            guard !english.isEmpty || !kana.isEmpty else { return }
+            result.append(SongCardPair(original: english.trimmingCharacters(in: .whitespaces),
+                                       reading: kana, startsPhrase: result.isEmpty))
+            english = ""; kana = ""
+        }
+        for word in words {
+            let nextEnglish = english + word.original
+            let nextKana = kana.isEmpty ? word.reading : kana + " " + word.reading
+            if original.width(nextEnglish.trimmingCharacters(in: .whitespaces)) <= width,
+               reading.width(nextKana) <= width {
+                english = nextEnglish; kana = nextKana
+                continue
+            }
+            finish()
+            let bare = word.original.trimmingCharacters(in: .whitespaces)
+            if original.width(bare) <= width, reading.width(word.reading) <= width {
+                english = word.original; kana = word.reading
+                continue
+            }
+            // A single over-wide word owns all its continuation rows. Preserve its
+            // graphemes and both complete texts without borrowing from the next word.
+            let upper = fragments(bare, type: original)
+            let lower = fragments(word.reading, type: reading)
+            for index in 0..<max(upper.count,lower.count) {
+                result.append(SongCardPair(original: index < upper.count ? upper[index] : "",
+                                           reading: index < lower.count ? lower[index] : "",
+                                           startsPhrase: result.isEmpty))
+            }
+        }
+        finish()
+        guard result.count == 2, words.count > 1 else { return result }
+        // Two well-balanced pairs keep the end of a short lyric from stranding a
+        // single word on the next line. Prefer the writer’s punctuation if it fits.
+        func pair(_ slice: ArraySlice<KanaCardWord>, first: Bool) -> SongCardPair {
+            SongCardPair(original: slice.map(\.original).joined().trimmingCharacters(in: .whitespaces),
+                         reading: slice.map(\.reading).joined(separator: " "), startsPhrase: first)
+        }
+        var best = CGFloat.greatestFiniteMagnitude
+        for split in 1..<words.count {
+            let a = pair(words[..<split], first: true), b = pair(words[split...], first: false)
+            let first = max(original.width(a.original), reading.width(a.reading))
+            let second = max(original.width(b.original), reading.width(b.reading))
+            guard max(first,second) <= width else { continue }
+            let atPause = a.original.last.map { ",;:!?.".contains($0) } ?? false
+            let penalty = abs(first-second) + (atPause ? 0 : width * 0.3)
+            if penalty < best { result = [a,b]; best = penalty }
+        }
+        return result
+    }
+
+    func displayCards(_ words: [KanaCardWord]) -> [[SongCardPair]] {
+        let complete = lines(words)
+        guard complete.count > 2 else { return [complete] }
+        var result: [[SongCardPair]] = []
+        func addClause(_ clause: ArraySlice<KanaCardWord>, rows: [SongCardPair]) {
+            if rows.count <= 2 {
+                result.append(rows)
+            } else if clause.count == 1 {
+                // A single oversized word is the only case where a card has to
+                // turn inside a word. Its continuation cards retain the same emblem.
+                for offset in stride(from: 0,to: rows.count,by: 2) {
+                    result.append(Array(rows[offset..<min(offset+2,rows.count)]))
+                }
+            } else {
+                // Without a written pause, distribute words over cards instead of
+                // letting the final word spill onto a card of its own.
+                let cardCount = (rows.count+1)/2
+                let leftCount = min(clause.count-1,max(1,clause.count*(cardCount/2)/cardCount))
+                let left = clause.prefix(leftCount), right = clause.dropFirst(leftCount)
+                addClause(left,rows: lines(Array(left)))
+                addClause(right,rows: lines(Array(right)))
+            }
+        }
+        var start = words.startIndex
+        let closers = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "’”\"')]"))
+        for (index,word) in words.enumerated() {
+            let ending = word.original.trimmingCharacters(in: closers).last
+            guard index == words.count-1 || ending.map({ ",.;:!?…".contains($0) }) == true else { continue }
+            let clause = words[start...index]
+            addClause(clause,rows: clause.count == words.count ? complete : lines(Array(clause)))
+            start = index+1
+        }
+        return result
+    }
+
+    private func fragments(_ value: String, type: CardType) -> [String] {
+        let string = value as NSString
+        let setter = CTTypesetterCreateWithAttributedString(type.attributed(value))
+        var lines: [String] = [], position = 0
+        while position < string.length {
+            let count = max(string.rangeOfComposedCharacterSequence(at: position).length,
+                            CTTypesetterSuggestLineBreak(setter, position, Double(width)))
+            lines.append(string.substring(with: NSRange(location: position,length: count)))
+            position += count
+        }
+        return lines
+    }
+}
+
+private extension CardPainter {
+    func pairedText(_ pair: SongCardPair, type: PairedCardType, x: CGFloat, center: CGFloat, section: Int) {
+        let gap = type.original.size * 0.18
+        let height = type.original.size + gap + type.reading.size
+        text(pair.original, type.original, x: x, centerY: center-height/2+type.original.size/2)
+        text(pair.reading, type.reading, x: x, centerY: center+height/2-type.reading.size/2,
+             color: section.isMultiple(of: 2) ? Ink.pine : Ink.red)
+    }
+
+    func bilingualHandout(_ sheet: KanaCardSheet) {
+        let x: CGFloat = 89, bottom = size.height-25, step: CGFloat = 57, inset: CGFloat = 12
+        let type = PairedCardType(english: 24, kana: 20, width: size.width-x-40)
+        let header = CardType(32)
+        let titles = header.wrap([sheet.title], to: size.width-145)
+        let normalTop: CGFloat = titles.count == 1 ? 85 : 24
+        var y: CGFloat = 24
+        func start() {
+            begin(); y = normalTop
+            if titles.count == 1 {
+                text(titles[0], header, x: 34, centerY: 49, color: Ink.red)
+                motif(0, center: CGPoint(x: size.width-66,y: 47), scale: 0.8)
+            }
+        }
+        start()
+        if titles.count > 1 {
+            motif(0, center: CGPoint(x: size.width-66,y: 47), scale: 0.8)
+            for title in titles {
+                if y+43 > bottom { end(); start() }
+                text(title, header, x: 34, centerY: y+20, color: Ink.red)
+                y += 43
+            }
+            y += 12
+        }
+        let sections = sheet.sections.map { $0.bilingualPhrases.flatMap(type.lines) }
+        for (section, rows) in sections.enumerated() {
+            var startRow = 0
+            while startRow < rows.count {
+                let remaining = rows.count-startRow
+                let fullCapacity = Int((bottom-normalTop-2*inset)/step)
+                var available = Int((bottom-y-2*inset)/step)
+                if y > normalTop, available < remaining, available < 3 || remaining <= fullCapacity {
+                    end(); start(); available = fullCapacity
+                }
+                var count = min(remaining,available)
+                if count < remaining {
+                    // Keep a multi-line phrase together if the current page can end
+                    // at an earlier phrase boundary without producing a tiny fragment.
+                    count = min(count,max(1,remaining-2))
+                    if let boundary = (startRow+1...startRow+count).last(where: { rows[$0].startsPhrase }),
+                       boundary-startRow >= 3 { count = boundary-startRow }
+                }
+                // When the next section needs a fresh sheet, use the spare space
+                // for a little more breathing room between children’s reading lines.
+                let headroom = bottom-y-2*inset
+                let nextCount = section+1 < sections.count ? sections[section+1].count : 0
+                let canShare = nextCount > 0 && count == remaining
+                    && 2*inset+12+CGFloat(count+nextCount)*step <= headroom
+                let spacing = canShare ? step : min(78,headroom/CGFloat(count))
+                let height = 2*inset+CGFloat(count)*spacing
+                let rect = CGRect(x: 24,y: y,width: size.width-48,height: height)
+                ticket(rect,stub: 50,section: section)
+                motif(section,center: CGPoint(x: 49,y: rect.midY),scale: 0.49)
+                for index in 0..<count {
+                    let row = rows[startRow+index]
+                    let top = rect.minY+inset+CGFloat(index)*spacing
+                    if index > 0, row.startsPhrase {
+                        stroke(CGPoint(x: x,y: top),CGPoint(x: rect.maxX-16,y: top),
+                               section.isMultiple(of: 2) ? Ink.mint : Ink.pink,1.0)
+                    }
+                    pairedText(row,type: type,x: x,center: top+spacing/2,section: section)
+                }
+                y += height+12; startRow += count
+                if startRow < rows.count { end(); start() }
+            }
+        }
+        end()
+    }
+
+    func bilingualDisplay(_ sheet: KanaCardSheet) {
+        let x: CGFloat = 156
+        let type = PairedCardType(english: 43,kana: 32,width: size.width-x-40)
+        var slot = 0
+        begin()
+        for (section,part) in sheet.sections.enumerated() {
+            for (phraseIndex,phrase) in part.bilingualPhrases.enumerated() {
+                for card in type.displayCards(phrase) {
+                    if slot == 2 { end(); begin(); slot = 0 }
+                    let rect = CGRect(x: 20,y: CGFloat(slot)*size.height/2+16,
+                                      width: size.width-40,height: size.height/2-32)
+                    ticket(rect,stub: 112,section: section)
+                    motif(section+phraseIndex,center: CGPoint(x: 76,y: rect.midY),scale: 1.16)
+                    for (index,pair) in card.enumerated() {
+                        let center = rect.midY+(CGFloat(index)-CGFloat(card.count-1)/2)*112
+                        pairedText(pair,type: type,x: x,center: center,section: section)
+                    }
+                    if slot == 0 {
+                        c.saveGState(); c.setLineDash(phase: 0,lengths: [3,4])
+                        stroke(CGPoint(x: 19,y: size.height/2),CGPoint(x: size.width-19,y: size.height/2),
+                               Ink.color(155,161,160),0.55)
+                        c.restoreGState()
+                    }
+                    slot += 1
+                }
+            }
+        }
+        end()
     }
 }

@@ -104,4 +104,102 @@ struct KanaCardPDFTests {
             #expect(result.map { text($0.string) }.joined() == expected)
         }
     }
+    @Test func bilingualCardsPrintPunctuationAndPlaceEachReadingBelowTheOriginal() throws {
+        var song = SongDocument()
+        song.metadata.title = "ウタ"
+        song.appendPhrase(text: "Blue, sky!", language: "en", syllabify: true)
+        song.appendPhrase(text: "Green fields.", language: "en", syllabify: true)
+        for (index, reading) in ["ブルー","スカイ","グリーン","フィールズ"].enumerated() {
+            song.syllables[index].reading.edit(reading)
+        }
+        let cards = try KanaCardSheet(song: song)
+        for format in KanaCardFormat.allCases {
+            let pdf = try #require(PDFDocument(data: KanaCardPDF.render(cards,format: format,content: .bilingual)))
+            #expect(pdf.pageCount == 1)
+            let page = try #require(pdf.page(at: 0))
+            for (original,kana) in [("Blue, sky!","ブルー スカイ"), ("Green fields.","グリーン フィールズ")] {
+                let upper = try #require(pdf.findString(original,withOptions: []).first).bounds(for: page)
+                let lower = try #require(pdf.findString(kana,withOptions: []).first).bounds(for: page)
+                #expect(upper.midY > lower.midY)
+                #expect(abs(upper.minX-lower.minX) < 3)
+                if format == .display {
+                    let middle = page.bounds(for: .mediaBox).midY
+                    #expect((upper.midY > middle) == (lower.midY > middle))
+                }
+            }
+            #expect(text(page.string) == (format == .handout ? "ウタ" : "")
+                    + "Blue,sky!ブルースカイGreenfields.グリーンフィールズ")
+        }
+    }
+
+    @Test func longBilingualPhraseWrapsInMatchedPairsAcrossCardsAndSheets() throws {
+        var song = SongDocument()
+        let original = Array(repeating: ["Blue","sky","green"],count: 45).flatMap { $0 }
+        song.appendPhrase(text: original.joined(separator: " "), language: "en", syllabify: true)
+        let readings = ["Blue":"ブルー","sky":"スカイ","green":"グリーン"]
+        for (index,word) in original.enumerated() { song.syllables[index].reading.edit(try #require(readings[word])) }
+        let cards = try KanaCardSheet(song: song,title: "")
+        for format in KanaCardFormat.allCases {
+            let pdf = try #require(PDFDocument(data: KanaCardPDF.render(cards,format: format,content: .bilingual)))
+            #expect(pdf.pageCount > 1)
+            var sung: [String] = []
+            for index in 0..<pdf.pageCount {
+                let page = try #require(pdf.page(at: index))
+                let lines = try #require(page.string).split(whereSeparator: \.isNewline)
+                try #require(!lines.isEmpty && lines.count.isMultiple(of: 2))
+                for position in stride(from: 0,to: lines.count,by: 2) {
+                    let words = lines[position].split(whereSeparator: \.isWhitespace).map(String.init)
+                    let kana = words.compactMap { readings[$0] }.joined()
+                    #expect(kana == text(String(lines[position+1])))
+                    sung += words
+                }
+            }
+            #expect(sung == original)
+        }
+    }
+
+    @Test func multiCardDisplayTurnsAtTheClauseBoundaryBeforeWrappingTheNextClause() throws {
+        var song = SongDocument()
+        let first = Array(repeating: "Blue",count: 6).joined(separator: " ") + ","
+        let second = Array(repeating: "Sky",count: 5).joined(separator: " ") + "!"
+        song.appendPhrase(text: first+" "+second,language: "en",syllabify: true)
+        for i in song.syllables.indices {
+            song.syllables[i].reading.edit(i < 6 ? "ブルーブルー" : "スカイスカイ")
+        }
+        let cards = try KanaCardSheet(song: song,title: "")
+        let pdf = try #require(PDFDocument(data: KanaCardPDF.render(cards,format: .display,content: .bilingual)))
+        #expect(pdf.pageCount == 1)
+        let page = try #require(pdf.page(at: 0))
+        let paper = page.bounds(for: .mediaBox)
+        let halves = paper.divided(atDistance: paper.height/2,from: .maxYEdge)
+        for (half,expected) in [(halves.slice,first),(halves.remainder,second)] {
+            let written = try #require(page.selection(for: half)?.string)
+            let english = written.split(whereSeparator: \.isNewline).filter { $0.first?.isASCII == true }
+            #expect(english.joined(separator: " ") == expected)
+        }
+    }
+
+    @Test func bilingualLongTitleAndSingleWordKeepAllCharactersInTheirLanguages() throws {
+        var song = SongDocument()
+        let title = String(repeating: "タイトル",count: 81)
+        let word = String(repeating: "W",count: 640)
+        let pronunciation = String(repeating: "ロ",count: 800)
+        song.appendPhrase(text: word)
+        song.words[0].wholePronunciation = .init(surface: word,style: .american,ipa: "w",
+                                                  reading: pronunciation,source: .init(.dictionary))
+        let cards = try KanaCardSheet(song: song,title: title)
+        for format in KanaCardFormat.allCases {
+            let pdf = try #require(PDFDocument(data: KanaCardPDF.render(cards,format: format,content: .bilingual)))
+            var content = ""
+            for index in 0..<pdf.pageCount {
+                let page = try #require(pdf.page(at: index))
+                let visible = text(page.string)
+                #expect(!visible.isEmpty)
+                content += visible
+            }
+            #expect(content.filter { $0 == "W" } == word)
+            #expect(content.filter { $0 == "ロ" } == pronunciation)
+            #expect(content.filter { $0 != "W" && $0 != "ロ" } == (format == .handout ? title : ""))
+        }
+    }
 }

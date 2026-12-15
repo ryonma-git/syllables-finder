@@ -41,6 +41,67 @@ struct KanaCardSheetTests {
         }
     }
 
+    @Test func pairsReadingsWithExactOriginalWordsIncludingWhitespaceAndApostrophes() throws {
+        var song = example()
+        song.words[0].surface = "we're"
+        song.words[1].surface = "here"
+        song.syllables[0].reading.edit("ウィア")
+        song.syllables[1].reading.edit("ヒア")
+        let original = "  “We’re,”\t   HERE!  "
+        song.phrases[0].originalText = original
+        let cards = try KanaCardSheet(song: song)
+        let pairs = cards.sections[0].bilingualPhrases[0]
+        #expect(pairs.map(\.original) == ["  “We’re,”\t   ", "HERE!  "])
+        #expect(pairs.map(\.reading) == ["ウィア", "ヒア"])
+        #expect(pairs.map(\.original).joined() == original)
+        #expect(cards.sections[0].phrases == [["ウィア", "ヒア"]])
+    }
+
+    @Test func keepsTheWholePhraseWhenStoredWordBoundariesCannotBeMatched() throws {
+        var song = example()
+        song.phrases[0].originalText = "  Bluesky!  "
+        let cards = try KanaCardSheet(song: song)
+        let pairs = cards.sections[0].bilingualPhrases[0]
+        #expect(pairs.count == 1)
+        #expect(pairs.first?.original == song.phrases[0].originalText)
+        #expect(pairs.first?.reading == "ブルー スカイ")
+        #expect(cards.sections[0].phrases == [["ブルー スカイ"]])
+    }
+
+    @Test func keepsJapaneseTextAndFuriganaTogetherWhenTheOriginalHasNoWordSpaces() throws {
+        var song = example()
+        song.metadata.sourceLanguage = "ja"
+        song.words[0].surface = "青"
+        song.words[1].surface = "空"
+        song.syllables[0].reading.edit("アオ")
+        song.syllables[1].reading.edit("ゾラ")
+        song.phrases[0].originalText = "青（あお）空（ぞら）"
+        let sheet = try KanaCardSheet(song: song)
+        #expect(sheet.sections[0].phrases == [["アオ ゾラ"]])
+        let pairs = sheet.sections[0].bilingualPhrases[0]
+        #expect(pairs.count == 1)
+        #expect(pairs.first?.original == song.phrases[0].originalText)
+        #expect(pairs.first?.reading == "アオ ゾラ")
+    }
+
+    @Test func preservesRepeatedPhrasesAndExcludesUnselectedEnglishText() throws {
+        var song = example()
+        song.sections.append(.init(title: "繰り返し"))
+        for _ in 0..<2 {
+            song.appendPhrase(text: "Blue Sky", language: "en", syllabify: true)
+            song.syllables[song.syllables.count - 2].reading.edit("ブルー")
+            song.syllables[song.syllables.count - 1].reading.edit("スカイ")
+        }
+        song.sections.append(.init(title: "対象外"))
+        song.appendPhrase(text: "unread")
+        let sections = try KanaCardSheet(song: song, throughSection: 2).sections
+        #expect(sections.map { $0.bilingualPhrases.count } == [1, 2])
+        for phrase in sections.flatMap(\.bilingualPhrases) {
+            #expect(phrase.map(\.original).joined() == "Blue Sky")
+            #expect(phrase.map(\.reading) == ["ブルー", "スカイ"])
+        }
+    }
+
     @Test func rejectsAnEndingSectionOutsideTheSong() {
         let song = example()
         for end in [-1, 0, 2] {

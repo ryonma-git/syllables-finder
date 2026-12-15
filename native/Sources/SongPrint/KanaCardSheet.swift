@@ -1,9 +1,17 @@
 import Foundation
 import SongCore
 
+public struct KanaCardWord: Sendable {
+    /// A slice of the original phrase, including its punctuation and adjacent whitespace.
+    public let original: String
+    public let reading: String
+}
+
 public struct KanaCardSection: Sendable {
     /// One entry per sung phrase. Each string is a group of words between natural pauses.
     public let phrases: [[String]]
+    /// One entry per phrase, paired by word when the original boundaries can be verified.
+    public let bilingualPhrases: [[KanaCardWord]]
 }
 
 public struct KanaCardSheet: Sendable {
@@ -35,14 +43,15 @@ public struct KanaCardSheet: Sendable {
                 guard let phrase = source.phrase(id) else {
                     throw SongError.invalid("\(line)行目の歌詞が見つかりません。曲の歌詞を確認してください。")
                 }
-                return try Self.groups(in: phrase, song: source, line: line)
+                return try Self.cardPhrase(phrase, song: source, line: line)
             }
-            return KanaCardSection(phrases: phrases)
+            return KanaCardSection(phrases: phrases.map(\.groups), bilingualPhrases: phrases.map(\.pairs))
         }
         guard !sections.isEmpty else { throw SongError.invalid("カードにする歌詞を入力してください。") }
     }
 
-    private static func groups(in phrase: Phrase, song: SongDocument, line: Int) throws -> [String] {
+    private static func cardPhrase(_ phrase: Phrase, song: SongDocument, line: Int) throws
+        -> (groups: [String], pairs: [KanaCardWord]) {
         let words = song.words(in: phrase)
         let sourceError = SongError.invalid("\(line)行目の原文と単語の並びを確認してください。")
         guard !words.isEmpty, words.count == phrase.wordIDs.count else { throw sourceError }
@@ -61,6 +70,7 @@ public struct KanaCardSheet: Sendable {
         }
 
         var groups: [String] = []
+        var sungWords: [KanaCardWord] = []
         var group: [String] = []
         position = 0
         for word in words {
@@ -76,6 +86,7 @@ public struct KanaCardSheet: Sendable {
                 throw SongError.invalid("\(line)行目の「\(word.surface)」のカタカナ読みを確認してください。")
             }
             group.append(reading)
+            sungWords.append(.init(original: word.surface, reading: reading))
             position += count
             if pauseAfter.contains(position) {
                 groups.append(group.joined(separator: " "))
@@ -84,7 +95,35 @@ public struct KanaCardSheet: Sendable {
         }
         if !group.isEmpty { groups.append(group.joined(separator: " ")) }
         guard !groups.isEmpty else { throw sourceError }
-        return groups
+        return (groups, pairedWords(sungWords, in: phrase.originalText))
+    }
+
+    private static func pairedWords(_ words: [KanaCardWord], in original: String) -> [KanaCardWord] {
+        let tokens = original.split(whereSeparator: \.isWhitespace)
+        // A separated punctuation mark or an edited word boundary can make a word-by-word
+        // match ambiguous. Keep the complete original and its readings together in that case.
+        guard tokens.count == words.count,
+              zip(tokens, words).allSatisfy({ matches(String($0), surface: $1.original) }) else {
+            return [.init(original: original, reading: words.map(\.reading).joined(separator: " "))]
+        }
+        return tokens.indices.map { index in
+            let start = index == 0 ? original.startIndex : tokens[index].startIndex
+            let next = index + 1
+            let end = next == tokens.count ? original.endIndex : tokens[next].startIndex
+            return .init(original: String(original[start..<end]), reading: words[index].reading)
+        }
+    }
+
+    private static func matches(_ token: String, surface: String) -> Bool {
+        func comparable(_ text: String) -> String {
+            text.lowercased().replacingOccurrences(of: "’", with: "'")
+        }
+        let text = comparable(token), stored = comparable(surface)
+        if text == stored { return true }
+        // Older packages can store the trailing comma only in the phrase. Keep internal
+        // apostrophes and hyphens significant so different word forms cannot match by accident.
+        let core = text.trimmingCharacters(in: .punctuationCharacters)
+        return !core.isEmpty && core == stored.trimmingCharacters(in: .punctuationCharacters)
     }
 
     private static func spelling(_ text: String) -> String {

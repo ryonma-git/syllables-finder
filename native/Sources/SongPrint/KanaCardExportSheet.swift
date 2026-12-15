@@ -8,6 +8,7 @@ public struct KanaCardExportSheet: View {
     private let song: SongDocument
     @Environment(\.dismiss) private var dismiss
     @AppStorage("kanaCardPrintFormat") private var format = KanaCardFormat.handout
+    @State private var content = KanaCardContent.kanaOnly
     @State private var throughSection: Int?
     @State private var title = ""
     @State private var errorMessage: String?
@@ -23,6 +24,17 @@ public struct KanaCardExportSheet: View {
                 Text("配布用（A4縦）").tag(KanaCardFormat.handout)
                 Text("掲示用（A4横・2枚）").tag(KanaCardFormat.display)
             }.pickerStyle(.radioGroup)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("表示内容")
+                Picker("表示内容", selection: $content) {
+                    Text("カタカナのみ").tag(KanaCardContent.kanaOnly)
+                    Text("英文＋カタカナ").tag(KanaCardContent.bilingual)
+                }.labelsHidden().pickerStyle(.segmented)
+                if content == .bilingual {
+                    Text("英文の下に、カタカナの読みを載せます。")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+            }
             if song.sections.count > 1 {
                 Picker("歌う範囲", selection: $throughSection) {
                     Text("全曲").tag(nil as Int?)
@@ -43,7 +55,7 @@ public struct KanaCardExportSheet: View {
                     Text("空欄では、元の曲名がかなだけのときに載せます。")
                         .font(.callout).foregroundStyle(.secondary)
                 }
-            } else {
+            } else if content == .kanaOnly {
                 Text("掲示用には歌詞のカタカナだけを載せます。")
                     .font(.callout).foregroundStyle(.secondary)
             }
@@ -67,7 +79,8 @@ public struct KanaCardExportSheet: View {
         let songTitle = song.metadata.title.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "/", with: "／").replacingOccurrences(of: ":", with: "：")
         let purpose = format == .handout ? "配布用" : "掲示用"
-        return (songTitle.isEmpty ? "" : songTitle + "_") + "カタカナカード_" + purpose + ".pdf"
+        let cardName = content == .kanaOnly ? "カタカナカード" : "英文＋カタカナカード"
+        return (songTitle.isEmpty ? "" : songTitle + "_") + cardName + "_" + purpose + ".pdf"
     }
 
     private func exportPDF() {
@@ -76,7 +89,7 @@ public struct KanaCardExportSheet: View {
             let handoutTitle = label.isEmpty ? nil : label
             let cards = try KanaCardSheet(song: song, title: format == .handout ? handoutTitle : "",
                                           throughSection: throughSection)
-            let data = try KanaCardPDF.render(cards, format: format)
+            let data = try KanaCardPDF.render(cards, format: format, content: content)
             let panel = NSSavePanel()
             panel.allowedContentTypes = [.pdf]
             panel.allowsOtherFileTypes = false
