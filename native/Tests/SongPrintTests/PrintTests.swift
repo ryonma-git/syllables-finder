@@ -87,6 +87,20 @@ struct PrintTests {
         }
     }
 
+    @Test func shortPinyinDoesNotSqueezeTheFullWidthKanaInWord() throws {
+        var song = SongDocument()
+        song.metadata.sourceLanguage = "zh"
+        song.appendPhrase(text: "叮叮当")
+        try song.setSyllables(wordID: song.words[0].id, texts: ["叮", "叮", "当"])
+        for (index, pair) in [("dīng", "ディン"), ("dīng", "ディン"), ("dāng", "ダン")].enumerated() {
+            song.syllables[index].pinyin = .init(pair.0)
+            song.syllables[index].reading.edit(pair.1)
+        }
+        let xml = try wordXML(PrintSheet(song: song))
+        // Ten full-width characters including separators, at 8 pt plus 150 twips.
+        #expect(xml.contains(#"<w:gridCol w:w="1750"/>"#))
+    }
+
     @Test func emptyPinyinDoesNotFallBackToStoredIPA() {
         let chinese = PrintWord(original: "雪", meaning: "", syllables: [], ipa: "/ɕɥɛ/", reading: "", pinyin: "")
         let other = PrintWord(original: "snow", meaning: "", syllables: [], ipa: "", reading: "")

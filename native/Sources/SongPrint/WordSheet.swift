@@ -82,10 +82,13 @@ public enum WordSheet {
         var widths: [Int] = []
         var used = 0
         for word in words {
+            // Pinyin is often narrower than its kana guide. Reserve a full 8 pt
+            // per kana (160 twips) before adding the cell margins.
+            let readingWidth = word.reading.count * (word.pinyin == nil ? 145 : 160)
             let width = min(2500, max(1100, word.segmented.count * 205,
                                       word.meaning.count * 155,
                                       word.pronunciationText.count * 105,
-                                      word.reading.count * 145) + 150)
+                                      readingWidth) + 150)
             if !row.isEmpty && (row.count >= 8 || used + width > 9000) {
                 rows.append((row, widths)); row = []; widths = []; used = 0
             }
