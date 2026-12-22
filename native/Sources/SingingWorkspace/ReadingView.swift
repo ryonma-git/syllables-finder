@@ -237,9 +237,18 @@ private struct InterlinearWord: View {
     }
     private var columnWidth: CGFloat {
         let item = printWord
-        let lyricWidth = CGFloat(item.segmented.count) * 11.5 * scale
-        let annotationWidth = CGFloat(max(item.meaning.count, item.pronunciationText.count, item.reading.count)) * 7.5 * scale
-        return max(50 * scale, min(190 * scale, max(lyricWidth, annotationWidth) + 8))
+        let lyricWidth = CGFloat(item.segmented.count) * 11.5
+        // Short pinyin can sit below much wider full-width kana. Size those rows
+        // independently so the pronunciation of each Chinese word stays aligned.
+        if item.pinyin != nil {
+            let kanaWidth = CGFloat(item.reading.isEmpty ? "カタカナ未設定".count : item.reading.count) * 11
+            let meaningWidth = CGFloat(item.meaning.isEmpty ? "意味未設定".count : item.meaning.count) * 10
+            let soundWidth = CGFloat(item.pronunciationText.count) * (item.pinyin == "" ? 10 : 7.5)
+            let width = max(lyricWidth, kanaWidth, meaningWidth, soundWidth)
+            return min(190, max(50, width + 8)) * scale
+        }
+        let annotationWidth = CGFloat(max(item.meaning.count, item.ipa.count, item.reading.count)) * 7.5 * scale
+        return max(50 * scale, min(190 * scale, max(lyricWidth * scale, annotationWidth) + 8))
     }
     private var coloredLyric: Text {
         printWord.displayFragments.reduce(Text("")) { result, fragment in
