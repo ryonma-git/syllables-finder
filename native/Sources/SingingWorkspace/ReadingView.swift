@@ -52,7 +52,7 @@ struct ReadingView: View {
                         Text(Syllabifier.displayName(for: song.metadata.sourceLanguage))
                             .font(.system(size: 11 * session.textScale, weight: .semibold))
                             .foregroundStyle(.teal)
-                        Text(preferences.readingOrder.legend)
+                        Text(preferences.readingOrder.legend(for: song))
                             .font(.system(size: 11 * session.textScale)).foregroundStyle(.secondary)
                     }.padding(.bottom, 2)
                     ViewThatFits(in: .horizontal) {
@@ -200,7 +200,7 @@ struct ReadingView: View {
                                         elements: elements)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("\(word.surface)、意味 \(word.contextualMeaning.value)、カタカナ \(pronunciation.reading)、IPA \(pronunciation.ipa)、詳細を編集")
+                    .accessibilityLabel("\(word.surface)、意味 \(word.contextualMeaning.value)、カタカナ \(pronunciation.reading)、\(pronunciation.pinyin == nil ? "IPA" : "ピンイン") \(pronunciation.pinyin ?? pronunciation.ipa)、詳細を編集")
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -233,12 +233,12 @@ private struct InterlinearWord: View {
         PrintWord(original: word.surface, meaning: word.contextualMeaning.value,
                   syllables: syllables.map { PrintSyllable(text: $0.text.value, language: language) },
                   ipa: pronunciation.ipa.isEmpty ? "" : "/" + pronunciation.ipa + "/",
-                  reading: pronunciation.reading)
+                  reading: pronunciation.reading, pinyin: pronunciation.pinyin)
     }
     private var columnWidth: CGFloat {
         let item = printWord
         let lyricWidth = CGFloat(item.segmented.count) * 11.5 * scale
-        let annotationWidth = CGFloat(max(item.meaning.count, item.ipa.count, item.reading.count)) * 7.5 * scale
+        let annotationWidth = CGFloat(max(item.meaning.count, item.pronunciationText.count, item.reading.count)) * 7.5 * scale
         return max(50 * scale, min(190 * scale, max(lyricWidth, annotationWidth) + 8))
     }
     private var coloredLyric: Text {
@@ -256,7 +256,7 @@ private struct InterlinearWord: View {
                         .lineLimit(1).minimumScaleFactor(0.85)
                 case .reading: reading
                 case .ipa:
-                    Text(item.ipa.isEmpty ? "IPA未設定" : item.ipa)
+                    Text(item.pronunciationText)
                         .font(.system(size: 10 * scale)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 case .meaning: meaning
@@ -337,7 +337,7 @@ struct WordInspector: View {
                 if let wordID, let word = song.word(wordID) {
                     Text(word.surface).font(.title2.bold())
                     let pronunciation = song.selectedPronunciation(for: word)
-                    if let whole = pronunciation.whole {
+                    if pronunciation.pinyin == nil, let whole = pronunciation.whole {
                         Text("単語全体：/" + whole.ipa + "/　" + whole.reading).textSelection(.enabled)
                         if let notice = pronunciation.notice { Text(notice).foregroundStyle(.orange) }
                         if let review = whole.verification {
@@ -356,12 +356,17 @@ struct WordInspector: View {
                             Text(syllable.text.value).font(.headline).foregroundStyle(.teal)
                             syllableField("音節", syllable: syllable, keyPath: \.text)
                             if song.usesConnectedEnglishReading(for: word) {
-                                connectedField("つながり読みのIPA", syllable: syllable, keyPath: \.connectedIPA,
-                                               placeholder: syllable.ipa.value)
-                                connectedField("つながり読みのカタカナ", syllable: syllable, keyPath: \.connectedReading,
-                                               placeholder: syllable.reading.value)
+                                optionalSyllableField("つながり読みのIPA", syllable: syllable, keyPath: \.connectedIPA,
+                                                      placeholder: syllable.ipa.value)
+                                optionalSyllableField("つながり読みのカタカナ", syllable: syllable, keyPath: \.connectedReading,
+                                                      placeholder: syllable.reading.value)
                             } else {
-                                syllableField("IPA", syllable: syllable, keyPath: \.ipa)
+                                if pronunciation.pinyin != nil {
+                                    optionalSyllableField("ピンイン（声調付き）", syllable: syllable, keyPath: \.pinyin,
+                                                          placeholder: "例：shēng")
+                                } else {
+                                    syllableField("IPA", syllable: syllable, keyPath: \.ipa)
+                                }
                                 syllableField("カタカナ読み", syllable: syllable, keyPath: \.reading)
                             }
                             syllableField("強勢", syllable: syllable, keyPath: \.stress)
@@ -395,8 +400,8 @@ struct WordInspector: View {
             }}))
     }
 
-    private func connectedField(_ title: String, syllable: Syllable,
-                                keyPath: WritableKeyPath<Syllable, TextFieldValue?>, placeholder: String) -> some View {
+    private func optionalSyllableField(_ title: String, syllable: Syllable,
+                                       keyPath: WritableKeyPath<Syllable, TextFieldValue?>, placeholder: String) -> some View {
         LabeledEditor(title: title, manual: syllable[keyPath: keyPath]?.userEdited == true, placeholder: placeholder, text: Binding(
             get: { song.syllable(syllable.id)?[keyPath: keyPath]?.value ?? "" },
             set: { value in mutate(title + "を編集") { doc in

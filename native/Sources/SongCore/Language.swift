@@ -120,6 +120,8 @@ public struct Syllable: Codable, Equatable, Identifiable, Sendable {
     public var text: TextFieldValue
     public var ipa: TextFieldValue
     public var reading: TextFieldValue
+    /// Optional for backwards compatibility. IPA and the kana guide stay independent.
+    public var pinyin: TextFieldValue?
     public var connectedIPA: TextFieldValue?
     public var connectedReading: TextFieldValue?
     public var stress: TextFieldValue = .init("")

@@ -6,6 +6,95 @@ import Testing
 
 @MainActor
 struct PrintTests {
+    private func wordXML(_ sheet: PrintSheet) throws -> String {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".docx")
+        defer { try? FileManager.default.removeItem(at: path) }
+        try WordSheet.render(sheet).write(to: path)
+        let process = Process()
+        let output = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        process.arguments = ["-p", path.path, "word/document.xml"]
+        process.standardOutput = output
+        try process.run()
+        let xml = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        process.waitUntilExit()
+        #expect(process.terminationStatus == 0)
+        return xml
+    }
+
+    private func chineseSong() throws -> SongDocument {
+        var song = SongDocument()
+        song.metadata.sourceLanguage = "zh"
+        song.appendPhrase(text: "雪花")
+        try song.setSyllables(wordID: song.words[0].id, texts: ["雪", "花"])
+        song.syllables[0].pinyin = .init("xuě")
+        song.syllables[1].pinyin = .init("huā")
+        song.syllables[0].reading.edit("シュエ")
+        song.syllables[1].reading.edit("ホワ")
+        song.syllables[0].ipa.edit("ɕɥɛ")
+        song.syllables[1].ipa.edit("xwa")
+        song.words[0].contextualMeaning.edit("雪片")
+        song.phrases[0].translation.edit("雪のひとひら")
+        return song
+    }
+
+    @Test func chinesePinyinOccupiesTheSelectedPronunciationRowInEveryPrintDesign() throws {
+        let song = try chineseSong()
+        #expect(ReadingElement.ipa.label(for: song) == "ピンイン（拼音）")
+        let split = try #require(ReadingOrder([.original, .reading, .translation, .ipa, .meaning]))
+        for (design, order) in [(PrintDesign.standard, ReadingOrder.baseline),
+                                (.compact, .previous), (.largePrint, split)] {
+            let sheet = PrintSheet(song: song, order: order, appearance: .init(design: design))
+            let word = try #require(sheet.phrases.first?.words.first)
+            #expect(word.pronunciationText == "xuě huā")
+            #expect(word.reading == "シュエ・ホワ")
+            let pdf = try #require(PDFDocument(data: PDFSheet.render(sheet)))
+            let page = try #require(pdf.page(at: 0))
+            let xml = try wordXML(sheet)
+            for text in [pdf.string ?? "", xml] {
+                #expect(text.contains("ピンイン（拼音）"))
+                #expect(text.contains("xuě huā"))
+                #expect(!text.contains("/xuě huā/"))
+                #expect(!text.contains("ɕɥɛ"))
+                #expect(!text.contains("IPA"))
+            }
+            let first = order == .previous ? "xuě huā" : "シュエ・ホワ"
+            let second = order == .previous ? "シュエ・ホワ" : "xuě huā"
+            let firstY = try #require(pdf.findString(first, withOptions: []).first).bounds(for: page).minY
+            let secondY = try #require(pdf.findString(second, withOptions: []).first).bounds(for: page).minY
+            #expect(firstY > secondY)
+            let firstRange = try #require(xml.range(of: first))
+            let secondRange = try #require(xml.range(of: second))
+            #expect(firstRange.lowerBound < secondRange.lowerBound)
+        }
+    }
+
+    @Test func printLegendsAndAnnotationsFollowEachPhraseLanguage() throws {
+        var song = try chineseSong()
+        song.appendPhrase(text: "Blue", language: "en", syllabify: true)
+        song.syllables[2].ipa.edit("blu")
+        #expect(ReadingOrder.baseline.legend(for: song) == "本文・音節 → カタカナ → IPA／ピンイン → 単語訳 → 翻訳")
+        let sheet = PrintSheet(song: song)
+        #expect(sheet.phrases[0].words[0].pronunciationText == "xuě huā")
+        #expect(sheet.phrases[1].words[0].pronunciationText == "/blu/")
+        let pdf = try #require(PDFDocument(data: PDFSheet.render(sheet)))
+        let xml = try wordXML(sheet)
+        for text in [pdf.string ?? "", xml] {
+            #expect(text.contains("IPA／ピンイン"))
+            #expect(text.contains("xuě huā"))
+            #expect(text.contains("/blu/"))
+            #expect(!text.contains("ɕɥɛ"))
+        }
+    }
+
+    @Test func emptyPinyinDoesNotFallBackToStoredIPA() {
+        let chinese = PrintWord(original: "雪", meaning: "", syllables: [], ipa: "/ɕɥɛ/", reading: "", pinyin: "")
+        let other = PrintWord(original: "snow", meaning: "", syllables: [], ipa: "", reading: "")
+        #expect(chinese.pronunciationText == "ピンイン未設定")
+        #expect(other.pronunciationText == "IPA未設定")
+        #expect(ReadingOrder.baseline.legend(for: SongDocument()) == ReadingOrder.baseline.legend)
+    }
+
     @Test func readingSelectionChangesAnnotationsButKeepsTheOriginal() throws {
         var song = SongDocument()
         song.appendPhrase(text: "Let it", language: "en", syllabify: true)
@@ -111,18 +200,7 @@ struct PrintTests {
             #expect(original.minY > segmented.maxY)
             #expect(pdf.string?.contains("こんにちは、友だち！") == true)
 
-            let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".docx")
-            defer { try? FileManager.default.removeItem(at: path) }
-            try WordSheet.render(sheet).write(to: path)
-            let process = Process()
-            let output = Pipe()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
-            process.arguments = ["-p", path.path, "word/document.xml"]
-            process.standardOutput = output
-            try process.run()
-            let xml = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-            process.waitUntilExit()
-            #expect(process.terminationStatus == 0)
+            let xml = try wordXML(sheet)
             let originalPosition = try #require(xml.range(of: "Bonjour, amie !"))
             let annotationPosition = try #require(xml.range(of: "<w:tbl>"))
             #expect(originalPosition.lowerBound < annotationPosition.lowerBound)

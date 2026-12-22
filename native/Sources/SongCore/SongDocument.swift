@@ -87,12 +87,14 @@ public struct SongDocument: Codable, Equatable, Sendable {
         let header = try decoder.decode(Header.self, from: data)
         switch header.schemaVersion {
         case currentSchemaVersion:
-            let document = try decoder.decode(Self.self, from: data)
+            var document = try decoder.decode(Self.self, from: data)
+            document.separateLegacyPinyin()
             try document.validate()
             return (document, nil)
         case 1:
             var document = try decoder.decode(Self.self, from: data)
             document.migrateFromVersion1()
+            document.separateLegacyPinyin()
             try document.validate()
             return (document, 1)
         default:

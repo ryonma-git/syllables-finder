@@ -45,8 +45,9 @@ struct DisplaySettingsView: View {
                 VStack(spacing: 0) {
                     ForEach(preferences.readingOrder.elements, id: \.self) { element in
                         let index = preferences.readingOrder.elements.firstIndex(of: element)!
+                        let label = element == .ipa ? "発音記号（IPA）／中国語はピンイン" : element.label
                         HStack(spacing: 12) {
-                            Text(element.label)
+                            Text(label)
                             Spacer()
                             Image(systemName: "line.3.horizontal")
                                 .font(.system(size: 17, weight: .medium))
@@ -73,7 +74,7 @@ struct DisplaySettingsView: View {
                                         dragOrigin = nil
                                         dragDistance = 0
                                     })
-                                .accessibilityLabel("\(element.label)をドラッグして並び替え")
+                                .accessibilityLabel("\(label)をドラッグして並び替え")
                         }
                         .padding(.leading, 12)
                         .padding(.trailing, 5)

@@ -36,8 +36,7 @@ public enum WordSheet {
 
     private static func document(_ sheet: PrintSheet) -> String {
         var body = paragraph(sheet.title, style: "Title")
-        body += paragraph(sheet.order.legend + (sheet.pronunciationLabel.map { "　｜" + $0 } ?? "")
-                          + "。" + sheet.colorLegend + "。", style: "Translation")
+        body += paragraph(sheet.legend + "。" + sheet.colorLegend + "。", style: "Translation")
         if sheet.phrases.isEmpty { body += paragraph("歌詞はまだありません。", style: "Translation") }
         var lastSection = ""
         for phrase in sheet.phrases {
@@ -85,7 +84,7 @@ public enum WordSheet {
         for word in words {
             let width = min(2500, max(1100, word.segmented.count * 205,
                                       word.meaning.count * 155,
-                                      word.ipa.count * 105,
+                                      word.pronunciationText.count * 105,
                                       word.reading.count * 145) + 150)
             if !row.isEmpty && (row.count >= 8 || used + width > 9000) {
                 rows.append((row, widths)); row = []; widths = []; used = 0
@@ -102,14 +101,14 @@ public enum WordSheet {
         let cells = zip(words, widths).map { word, width in
             let lyric = syllableParagraph(word, appearance: appearance)
             let meaning = paragraph(word.meaning.isEmpty ? "意味未設定" : word.meaning, style: "Gloss")
-            let ipa = word.ipa.isEmpty ? paragraph("IPA未設定", style: "Annotation")
-                : paragraph(word.ipa, style: "Annotation", font: "Arial")
+            let pronunciation = paragraph(word.pronunciationText, style: "Annotation",
+                                          font: (word.pinyin ?? word.ipa).isEmpty ? "Hiragino Sans" : "Arial")
             let reading = paragraph(word.reading.isEmpty ? "カタカナ未設定" : word.reading, style: "Annotation")
             let ordered = elements.map { element in
                 switch element {
                 case .original: lyric
                 case .reading: reading
-                case .ipa: ipa
+                case .ipa: pronunciation
                 case .meaning: meaning
                 case .translation: ""
                 }

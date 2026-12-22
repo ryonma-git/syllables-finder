@@ -97,7 +97,10 @@ extension SongDocument {
         for (index, text) in result.syllables.enumerated() {
             var syllable = Syllable(parentWordID: word.id, text: text)
             syllable.text.source = rule
-            if let reading = result.readings?[index] { syllable.reading = .init(reading, source: rule) }
+            if let reading = result.readings?[index] {
+                if Self.usesPinyin(language: language) { syllable.pinyin = .init(reading, source: rule) }
+                else { syllable.reading = .init(reading, source: rule) }
+            }
             if index == result.stressIndex { syllable.stress = .init("強", source: rule) }
             if let pronunciation {
                 syllable.ipa = .init(pronunciation.ipa[index], source: EnglishPronunciation.source(for: metadata.englishPronunciationStyle))
@@ -139,6 +142,9 @@ extension SongDocument {
         guard let index = words.firstIndex(where: { $0.id == wordID }) else { throw SongError.invalid("単語が見つかりません。") }
         guard !words[index].structureUserEdited || words[index].syllableIDs.isEmpty else {
             throw SongError.invalid("手で区切った音節は規則で上書きしません。区切りを直接編集してください。")
+        }
+        guard !syllables(in: words[index]).contains(where: { $0.pinyin?.userEdited == true }) else {
+            throw SongError.invalid("手直ししたピンインがあります。音節を直接編集してください。")
         }
         removeSyllables(words[index].syllableIDs)
         words[index].syllableIDs = []

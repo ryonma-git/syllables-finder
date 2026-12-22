@@ -176,7 +176,7 @@ struct SingingView: View {
                     .disabled(song.music.events.isEmpty || song.syllables.isEmpty)
                 Spacer(minLength: 0)
                 Toggle("読み", isOn: $session.showReading).toggleStyle(.checkbox)
-                Toggle("IPA", isOn: $session.showIPA).toggleStyle(.checkbox)
+                Toggle(song.usesPinyin ? (song.usesIPA ? "IPA／ピンイン" : "ピンイン") : "IPA", isOn: $session.showIPA).toggleStyle(.checkbox)
                 Toggle("再生位置に追従", isOn: $session.followPlayback).toggleStyle(.checkbox)
             }
             HStack(spacing: 10) {
@@ -425,6 +425,9 @@ private struct SingingTimelineRow: View {
             ForEach(syllables) { span in
                 let syllable = song.syllableForReading(span.syllable)
                 let segment = (span.from, span.to)
+                let reading = syllable.reading.value
+                let pronunciation = song.pinyin(for: syllable).map { $0.isEmpty ? "ピンイン未設定" : $0 }
+                    ?? (syllable.ipa.value.isEmpty ? "IPA未設定" : "/\(syllable.ipa.value)/")
                     Button {
                         session.syllableID = syllable.id; session.wordID = syllable.parentWordID
                         session.showInspector = true
@@ -432,16 +435,16 @@ private struct SingingTimelineRow: View {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(syllable.text.value).font(.system(size: 14 * session.textScale, weight: .medium)).lineLimit(1)
                             if session.showReading {
-                                Text(syllable.reading.value.isEmpty ? "読み未設定" : syllable.reading.value)
+                                Text(reading.isEmpty ? "読み未設定" : reading)
                                     .font(.system(size: 11 * session.textScale)).foregroundStyle(.secondary).lineLimit(1)
                             }
-                            if session.showIPA { Text(syllable.ipa.value.isEmpty ? "IPA未設定" : "/\(syllable.ipa.value)/")
+                            if session.showIPA { Text(pronunciation)
                                 .font(.system(size: 10 * session.textScale)).foregroundStyle(.secondary).lineLimit(1) }
                         }.padding(.horizontal, 4).frame(width: max(22, (segment.1 - segment.0) * scale - 3), height: syllableHeight, alignment: .leading)
                             .background(Color.teal.opacity(session.syllableID == syllable.id ? 0.25 : 0.09), in: RoundedRectangle(cornerRadius: 5))
                     }.buttonStyle(.plain).offset(x: x(segment.0) + 2, y: 109)
-                        .accessibilityLabel("音節 \(syllable.text.value)、読み \(syllable.reading.value.isEmpty ? "未設定" : syllable.reading.value)")
-                        .help("\(syllable.text.value) · \(syllable.reading.value.isEmpty ? "読み未設定" : syllable.reading.value) · \(syllable.ipa.value.isEmpty ? "IPA未設定" : "/\(syllable.ipa.value)/")")
+                        .accessibilityLabel("音節 \(syllable.text.value)、読み \(reading.isEmpty ? "未設定" : reading)")
+                        .help("\(syllable.text.value) · \(reading.isEmpty ? "読み未設定" : reading) · \(pronunciation)")
             }
         }
     }

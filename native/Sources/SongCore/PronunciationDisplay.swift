@@ -4,6 +4,7 @@ import Foundation
 /// resolve note/syllable alignment, and never covers up a manually edited pronunciation.
 public struct PronunciationDisplay: Sendable {
     public let ipa: String
+    public let pinyin: String?
     public let reading: String
     public let notice: String?
     public let whole: WholePronunciation?
@@ -12,10 +13,16 @@ public struct PronunciationDisplay: Sendable {
         return review.verdict == "review" ? "AI検証：要確認" : "AI検証：未確認"
     }
 
-    public init(word: Word, syllables: [Syllable], style: EnglishPronunciationStyle) {
+    public init(word: Word, syllables: [Syllable], style: EnglishPronunciationStyle, usesPinyin: Bool = false) {
+        if usesPinyin {
+            let values = syllables.map { $0.pinyin?.value.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
+            pinyin = values.allSatisfy(\.isEmpty) ? "" : values.map { $0.isEmpty ? "□" : $0 }.joined(separator: " ")
+        } else {
+            pinyin = nil
+        }
         let incomplete = syllables.isEmpty || syllables.contains { $0.ipa.value.isEmpty || $0.reading.value.isEmpty }
         let saved = word.wholePronunciation
-        let valid = saved?.surface == word.surface && saved?.style == style &&
+        let valid = !usesPinyin && saved?.surface == word.surface && saved?.style == style &&
             saved?.ipa.isEmpty == false && saved?.reading.isEmpty == false &&
             !syllables.contains { $0.ipa.userEdited || $0.reading.userEdited }
         let consistent = incomplete || saved.map {
@@ -33,6 +40,7 @@ public struct PronunciationDisplay: Sendable {
     }
 
     fileprivate init(connected: Self, fallback: Self) {
+        pinyin = nil
         ipa = connected.ipa.isEmpty ? fallback.ipa : connected.ipa
         reading = connected.reading.isEmpty ? fallback.reading : connected.reading
         notice = connected.ipa.isEmpty || connected.reading.isEmpty ? fallback.notice : connected.notice
@@ -63,7 +71,8 @@ extension SongDocument {
            review.context != phrase(word.parentPhraseID)?.originalText {
             checked.wholePronunciation?.verification = nil
         }
-        return .init(word: checked, syllables: syllables, style: metadata.englishPronunciationStyle)
+        return .init(word: checked, syllables: syllables, style: metadata.englishPronunciationStyle,
+                     usesPinyin: usesPinyin(for: word))
     }
 
     /// Changing IDs is safe only for untouched automatic spelling with no alignment/detail.

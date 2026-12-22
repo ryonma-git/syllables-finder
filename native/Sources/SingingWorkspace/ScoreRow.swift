@@ -24,12 +24,24 @@ struct ScoreRow: View {
                                                          font: lyricFont, size: 11 * session.textScale))
             }
             if session.showIPA {
-                width = max(width, StaffPainter.textWidth("/" + syllables.map(\.ipa.value).joined(separator: "‿") + "/",
+                width = max(width, StaffPainter.textWidth(pronunciation(syllables, in: song),
                                                          font: lyricFont, size: 10 * session.textScale))
             }
             return width
         }
     }
+    private static func pronunciation(_ syllables: [Syllable], in song: SongDocument) -> String {
+        let pinyin = syllables.map { song.pinyin(for: $0) }
+        if pinyin.contains(where: { $0 != nil }) {
+            return zip(syllables, pinyin).compactMap { syllable, value -> String? in
+                if let value { return value.isEmpty ? nil : value }
+                return syllable.ipa.value.isEmpty ? nil : "/\(syllable.ipa.value)/"
+            }.joined(separator: " ")
+        }
+        let ipa = syllables.map(\.ipa.value).filter { !$0.isEmpty }.joined(separator: "‿")
+        return ipa.isEmpty ? "" : "/\(ipa)/"
+    }
+
     static func space(scale: Double) -> Double { min(15, max(9.5, scale * 0.2)) }
     static func leftMargin(song: SongDocument, scale: Double) -> Double {
         10 + StaffEngraving.headerWidth(space: space(scale: scale), meter: song.music.meters.first)
@@ -225,7 +237,7 @@ struct ScoreRow: View {
         ForEach(block.lyrics) { item in
             let syllables = item.syllableIDs.compactMap { song.syllable($0) }.map(song.syllableForReading)
             let reading = syllables.map { $0.reading.value.isEmpty ? "・" : $0.reading.value }.joined(separator: "‿")
-            let ipa = syllables.map(\.ipa.value).filter { !$0.isEmpty }.joined(separator: "‿")
+            let pronunciation = Self.pronunciation(syllables, in: song)
             Button {
                 session.syllableID = item.syllableIDs[0]; session.wordID = syllables.first?.parentWordID
                 session.showInspector = true
@@ -241,7 +253,7 @@ struct ScoreRow: View {
                             .font(.system(size: 11 * session.textScale * max(0.75, item.fontScale))).foregroundStyle(.secondary).fixedSize()
                     }
                     if session.showIPA {
-                        Text(ipa.isEmpty ? " " : "/\(ipa)/").font(.system(size: 10 * session.textScale * max(0.75, item.fontScale)))
+                        Text(pronunciation.isEmpty ? " " : pronunciation).font(.system(size: 10 * session.textScale * max(0.75, item.fontScale)))
                             .foregroundStyle(.secondary).fixedSize()
                     }
                 }

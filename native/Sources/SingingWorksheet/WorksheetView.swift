@@ -154,7 +154,11 @@ struct WorksheetView: View {
                         let pronunciation = song.selectedPronunciation(for: word)
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             if !pronunciation.reading.isEmpty { Text(pronunciation.reading) }
-                            if !pronunciation.ipa.isEmpty { Text("/" + pronunciation.ipa + "/").foregroundStyle(.secondary) }
+                            if let pinyin = pronunciation.pinyin {
+                                Text(pinyin.isEmpty ? "ピンイン未設定" : pinyin).foregroundStyle(.secondary)
+                            } else if !pronunciation.ipa.isEmpty {
+                                Text("/" + pronunciation.ipa + "/").foregroundStyle(.secondary)
+                            }
                             if !word.contextualMeaning.value.isEmpty { Text(word.contextualMeaning.value) }
                         }.font(.callout)
                         if let issue = issues.first(where: { $0.wordID == word.id }) {

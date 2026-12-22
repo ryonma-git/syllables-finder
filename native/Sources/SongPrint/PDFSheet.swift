@@ -48,7 +48,7 @@ private final class PDFPainter {
     private let title: String
     private let order: ReadingOrder
     private let appearance: PrintAppearance
-    private let pronunciationLabel: String?
+    private let legend: String
     private let colorLegend: String
     private let size: CGSize
     private var accent: NSColor { appearance.accent.nsColor }
@@ -80,7 +80,7 @@ private final class PDFPainter {
         self.context = context; self.title = sheet.title; self.size = pageSize
         self.order = sheet.order
         self.appearance = sheet.appearance
-        self.pronunciationLabel = sheet.pronunciationLabel
+        self.legend = sheet.legend
         self.colorLegend = sheet.colorLegend
     }
 
@@ -114,7 +114,7 @@ private final class PDFPainter {
         let titleHeight = drawText(extendedTitle ? "歌唱練習シート" : title,
                                    x: margin, y: 31, width: contentWidth, font: titleFont, color: dark)
         let legendY = max(62, 31 + titleHeight + 4)
-        let legendHeight = drawText(order.legend + (pronunciationLabel.map { "　｜" + $0 } ?? ""),
+        let legendHeight = drawText(legend,
                                     x: margin, y: legendY, width: contentWidth,
                                     font: .systemFont(ofSize: 9), color: muted)
         let ruleY = max(81, legendY + legendHeight + 4)
@@ -230,13 +230,13 @@ private final class PDFPainter {
         var widths: [CGFloat]
         var meaningHeight: CGFloat
         var lyricHeight: CGFloat
-        var ipaHeight: CGFloat
+        var pronunciationHeight: CGFloat
         var readingHeight: CGFloat
         func height(for element: ReadingElement) -> CGFloat {
             switch element {
             case .original: lyricHeight
             case .reading: readingHeight
-            case .ipa: ipaHeight
+            case .ipa: pronunciationHeight
             case .meaning: meaningHeight
             case .translation: 0
             }
@@ -257,7 +257,7 @@ private final class PDFPainter {
                 meaningHeight: zip(current, widths).map { textHeight($0.0.meaning.isEmpty ? "意味未設定" : $0.0.meaning,
                     width: $0.1, font: .systemFont(ofSize: fontSize(8.5))) }.max() ?? 0,
                 lyricHeight: zip(current, widths).map { richHeight(segmented($0.0), width: $0.1) }.max() ?? 18,
-                ipaHeight: zip(current, widths).map { textHeight($0.0.ipa.isEmpty ? "IPA未設定" : $0.0.ipa,
+                pronunciationHeight: zip(current, widths).map { textHeight($0.0.pronunciationText,
                     width: $0.1, font: .systemFont(ofSize: fontSize(8.5))) }.max() ?? 0,
                 readingHeight: zip(current, widths).map { textHeight($0.0.reading.isEmpty ? "カタカナ未設定" : $0.0.reading,
                     width: $0.1, font: .systemFont(ofSize: fontSize(8.5))) }.max() ?? 0))
@@ -265,7 +265,7 @@ private final class PDFPainter {
         }
         for word in words {
             let lyric = segmented(word).size().width
-            let annotation = [word.meaning, word.ipa, word.reading]
+            let annotation = [word.meaning, word.pronunciationText, word.reading]
                 .map { attributed($0, font: .systemFont(ofSize: fontSize(8.5)), color: muted).size().width }
                 .max() ?? 0
             let width = min(170, max(24, lyric, annotation) + 2)
@@ -289,7 +289,7 @@ private final class PDFPainter {
                 drawText(word.reading.isEmpty ? "カタカナ未設定" : word.reading,
                          x: x, y: position, width: width, font: .systemFont(ofSize: fontSize(8.5)), color: muted)
             case .ipa:
-                drawText(word.ipa.isEmpty ? "IPA未設定" : word.ipa,
+                drawText(word.pronunciationText,
                          x: x, y: position, width: width, font: .systemFont(ofSize: fontSize(8.5)), color: dark)
             case .meaning:
                 drawText(word.meaning.isEmpty ? "意味未設定" : word.meaning,
@@ -316,7 +316,7 @@ private final class PDFPainter {
         case .original: segmented(word)
         case .reading: attributed(word.reading.isEmpty ? "カタカナ未設定" : word.reading,
                                   font: .systemFont(ofSize: fontSize(8.5)), color: muted)
-        case .ipa: attributed(word.ipa.isEmpty ? "IPA未設定" : word.ipa,
+        case .ipa: attributed(word.pronunciationText,
                               font: .systemFont(ofSize: fontSize(8.5)), color: dark)
         case .meaning: attributed(word.meaning.isEmpty ? "意味未設定" : word.meaning,
                                   font: .systemFont(ofSize: fontSize(8.5)), color: muted)

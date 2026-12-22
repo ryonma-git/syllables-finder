@@ -6,7 +6,7 @@ struct WordEditor: View {
         let id = UUID()
         var text = ""
         var reading = ""
-        var ipa = ""
+        var pronunciation = ""
     }
 
     let word: Word
@@ -30,8 +30,10 @@ struct WordEditor: View {
             song.phrase(word.parentPhraseID)?.musicalEventIDs.isEmpty == true &&
             initial.allSatisfy { $0.phonemeIDs.isEmpty && $0.moraIDs.isEmpty && $0.connectedReading == nil && $0.connectedIPA == nil }
         _meaning = State(initialValue: word.contextualMeaning.value)
-        _units = State(initialValue: initial.map { Unit(text: $0.text.value, reading: $0.reading.value, ipa: $0.ipa.value) })
+        _units = State(initialValue: initial.map { Unit(text: $0.text.value, reading: $0.reading.value, pronunciation: song.pinyin(for: $0) ?? $0.ipa.value) })
     }
+
+    private var usesPinyin: Bool { SongDocument.usesPinyin(language: language) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -49,13 +51,13 @@ struct WordEditor: View {
             }
             ScrollView {
                 Grid(alignment: .leading, horizontalSpacing: 7, verticalSpacing: 7) {
-                    GridRow { Text("音節"); Text("カタカナ"); Text("発音記号（IPA）"); Color.clear.frame(width: 20, height: 0) }
+                    GridRow { Text("音節"); Text("カタカナ"); Text(usesPinyin ? "ピンイン（拼音）" : "発音記号（IPA）"); Color.clear.frame(width: 20, height: 0) }
                         .font(.caption).foregroundStyle(.secondary)
                     ForEach($units) { $unit in
                         GridRow {
                             TextField("音節", text: $unit.text).disabled(!canChangeGroups)
                             TextField("カタカナ", text: $unit.reading)
-                            TextField("IPA", text: $unit.ipa)
+                            TextField(usesPinyin ? "ピンイン" : "IPA", text: $unit.pronunciation)
                             if canChangeGroups {
                                 Button { units.removeAll { $0.id == unit.id } } label: { Image(systemName: "minus.circle") }
                                     .buttonStyle(.borderless).accessibilityLabel("この音節を取り除く")
@@ -89,7 +91,14 @@ struct WordEditor: View {
             current.words[i].contextualMeaning.edit(meaning)
             for (offset, id) in current.words[i].syllableIDs.enumerated() {
                 guard let index = current.syllables.firstIndex(where: { $0.id == id }) else { throw SongError.staleAnalysis }
-                current.syllables[index].ipa.edit(units[offset].ipa.trimmingCharacters(in: .whitespacesAndNewlines))
+                let value = units[offset].pronunciation.trimmingCharacters(in: .whitespacesAndNewlines)
+                if usesPinyin {
+                    if value != (current.syllables[index].pinyin?.value ?? "") {
+                        current.syllables[index].pinyin = .init(value, source: .init(.manual), userEdited: true)
+                    }
+                } else {
+                    current.syllables[index].ipa.edit(value)
+                }
                 current.syllables[index].reading.edit(units[offset].reading.trimmingCharacters(in: .whitespacesAndNewlines))
             }
         }

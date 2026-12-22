@@ -761,7 +761,7 @@ struct WorkspaceView: View {
             .replacingOccurrences(of: ":", with: "-")
         let readingSuffix = snapshot.hasConnectedEnglishReading ? "（\(snapshot.metadata.selectedEnglishReading.label)）" : ""
         panel.nameFieldStringValue = "\(title.isEmpty ? "歌唱練習シート" : title)\(readingSuffix).\(format.fileExtension)"
-        panel.message = "\(printAppearance.design.label)・表示順：\(readingOrder.legend)。画面で選んだ発音・カタカナ読みで書き出します。"
+        panel.message = "\(printAppearance.design.label)・表示順：\(readingOrder.legend(for: snapshot))。画面で選んだ発音・カタカナ読みで書き出します。"
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
             Task { @MainActor in

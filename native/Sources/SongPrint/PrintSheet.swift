@@ -78,10 +78,18 @@ public struct PrintWord: Sendable {
     public let syllables: [PrintSyllable]
     public let ipa: String
     public let reading: String
+    public let pinyin: String?
 
-    public init(original: String, meaning: String, syllables: [PrintSyllable], ipa: String, reading: String) {
+    public init(original: String, meaning: String, syllables: [PrintSyllable], ipa: String, reading: String,
+                pinyin: String? = nil) {
         self.original = original; self.meaning = meaning; self.syllables = syllables
-        self.ipa = ipa; self.reading = reading
+        self.ipa = ipa; self.reading = reading; self.pinyin = pinyin
+    }
+
+    /// An empty pinyin field belongs to a Chinese word. Never substitute stored IPA for it.
+    public var pronunciationText: String {
+        if let pinyin { return pinyin.isEmpty ? "ピンイン未設定" : pinyin }
+        return ipa.isEmpty ? "IPA未設定" : ipa
     }
 
     /// Keeps punctuation attached to its word when the stored syllables omit it.
@@ -127,6 +135,11 @@ public enum ReadingElement: String, CaseIterable, Hashable, Sendable {
         case .translation: "翻訳"
         }
     }
+
+    public func label(for song: SongDocument) -> String {
+        guard self == .ipa, song.usesPinyin else { return label }
+        return song.usesIPA ? "IPA／ピンイン" : "ピンイン（拼音）"
+    }
 }
 
 public struct ReadingOrder: Equatable, Sendable {
@@ -144,6 +157,10 @@ public struct ReadingOrder: Equatable, Sendable {
     public static let requested = baseline
 
     public var legend: String { elements.map(\.label).joined(separator: " → ") }
+
+    public func legend(for song: SongDocument) -> String {
+        elements.map { $0.label(for: song) }.joined(separator: " → ")
+    }
 
     public var beforeTranslation: [ReadingElement] {
         Array(elements.prefix { $0 != .translation })
@@ -178,6 +195,7 @@ public struct PrintSheet: Sendable {
     public let order: ReadingOrder
     public let appearance: PrintAppearance
     public let pronunciationLabel: String?
+    public let legend: String
 
     public var colorLegend: String {
         let hasSyllableCues = phrases.flatMap(\.words).flatMap(\.syllables)
@@ -196,6 +214,7 @@ public struct PrintSheet: Sendable {
         } else {
             pronunciationLabel = song.hasConnectedEnglishReading ? song.metadata.selectedEnglishReading.label : nil
         }
+        legend = order.legend(for: song) + (pronunciationLabel.map { "　｜" + $0 } ?? "")
         title = song.metadata.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? "歌唱練習シート" : song.metadata.title
         phrases = song.sections.flatMap { section in
@@ -210,7 +229,8 @@ public struct PrintSheet: Sendable {
                                          PrintSyllable(text: $0.text.value, language: phrase.language ?? song.metadata.sourceLanguage)
                                      },
                                      ipa: pronunciation.ipa.wrappedInSlashes,
-                                     reading: pronunciation.reading + (pronunciation.notice == nil ? "" : "\n（音節対応は要確認）") + (pronunciation.reviewNotice.map { "\n（" + $0 + "）" } ?? ""))
+                                     reading: pronunciation.reading + (pronunciation.notice == nil ? "" : "\n（音節対応は要確認）") + (pronunciation.reviewNotice.map { "\n（" + $0 + "）" } ?? ""),
+                                     pinyin: pronunciation.pinyin)
                 })
             }
         }
